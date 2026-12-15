@@ -1,4 +1,4 @@
-function Get-ModuleMetadata {
+﻿function Get-ModuleMetadata {
     return [PSCustomObject]@{
         Title       = "Alarmas Activas"
         Description = "Lista todas las alarmas disparadas (Rojo/Amarillo) en vCenter, Clusters, Hosts y VMs"

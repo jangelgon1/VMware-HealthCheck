@@ -1,4 +1,4 @@
-function Get-ModuleMetadata {
+﻿function Get-ModuleMetadata {
     return [PSCustomObject]@{
         Order       = 2
         ButtonText  = "2. Check Pre-Actualización"

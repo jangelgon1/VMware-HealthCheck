@@ -1,4 +1,4 @@
-function Get-ModuleMetadata {
+﻿function Get-ModuleMetadata {
     return [PSCustomObject]@{
         Order       = 4
         ButtonText  = "4. VMs con CD-ROM Conectado"

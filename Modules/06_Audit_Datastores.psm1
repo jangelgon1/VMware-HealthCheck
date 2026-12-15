@@ -1,4 +1,4 @@
-function Get-ModuleMetadata {
+﻿function Get-ModuleMetadata {
     return [PSCustomObject]@{
         Title       = "Auditoría Datastores"
         Description = "Verifica el espacio libre, capacidad total y estado de todos los Datastores"

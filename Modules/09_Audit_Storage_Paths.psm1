@@ -1,4 +1,4 @@
-function Get-ModuleMetadata {
+﻿function Get-ModuleMetadata {
     return [PSCustomObject]@{
         Title       = "Storage y Multipathing"
         Description = "Audita HBAs (FC/iSCSI), estado de rutas activas/muertas (Paths) y políticas PSP por host"

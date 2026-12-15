@@ -11,6 +11,7 @@
       - Snapshots (Eliminar en VMs seleccionadas)
       - Seguridad ESXi / SSH y Shell (Iniciar/Detener SSH y/o ESXi Shell de forma independiente)
       - Consolidación de Discos (Consolidar discos delta en VMs seleccionadas)
+      - Afinidad DRS CPD / Stretched Cluster (Reubicar individual o masivamente VMs al grupo ESXi de su Site)
 #>
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -33,9 +34,9 @@ if ($ConsolePtr -ne [IntPtr]::Zero) {
 # 0. CONFIGURACIÓN GLOBAL, VERSIÓN Y RUTAS
 # ==============================================================================
 $ErrorActionPreference = "Stop"
-Set-PowerCLIConfiguration -InvalidCertificateAction Ignore -Scope Session -Confirm:$false | Out-Null
+###Set-PowerCLIConfiguration -InvalidCertificateAction Ignore -Scope Session -Confirm:$false | Out-Null
 
-$Script:AppVersion = "v13"
+$Script:AppVersion = "v14"
 
 $BaseDir = if ($PSScriptRoot) {
     $PSScriptRoot
@@ -130,6 +131,8 @@ function Get-CleanModuleLabel {
         "14_OrphanedVMDKs"        = "Discos VMDK Huérfanos"
         "15_VMKernelAndFirewall"  = "Seguridad ESXi y Firewall"
         "16_DiskConsolidation"    = "Consolidación de Discos"
+        "17_VeeamBackupAudit"     = "Auditoría Backups Veeam"
+
     }
 
     if ([string]::IsNullOrWhiteSpace($RawTitle) -or $RawTitle -eq $FileBaseName) {
@@ -166,6 +169,9 @@ function Get-ModuleResolutionMode {
     }
     if ($Combined -match 'DiskConsolidation|Consolidaci') {
         return "CONSOLIDATE"
+    }
+    if ($Combined -match 'DRSSiteAudit|Afinidad DRS') {
+        return "DRS_SITE"
     }
     return "NONE"
 }
@@ -774,7 +780,7 @@ $Grid.Add_Sorted({ Update-GridRowColors })
 $Grid.Add_SelectionChanged({
     if ($BtnResolve.Visible) {
         $Mode = [string]$BtnResolve.Tag
-        if ($Mode -eq "SSH_SHELL") {
+        if ($Mode -in @("SSH_SHELL", "DRS_SITE")) {
             $BtnResolve.Enabled = ($null -ne $Script:CurrentVIServer)
         } else {
             $BtnResolve.Enabled = ($Grid.SelectedRows.Count -gt 0)
@@ -859,6 +865,11 @@ function Invoke-RefreshActiveModule {
                 $BtnResolve.Visible = $HasRows
                 $BtnResolve.Enabled = $false
             }
+            "DRS_SITE" {
+                $BtnResolve.Text = "Reubicar VMs a su Site"
+                $BtnResolve.Visible = $HasRows
+                $BtnResolve.Enabled = $HasRows
+            }
             default {
                 $BtnResolve.Visible = $false
                 $BtnResolve.Enabled = $false
@@ -878,7 +889,7 @@ function Invoke-RefreshActiveModule {
 }
 
 # ==============================================================================
-# 2. EVENTOS DE RESOLUCIÓN INTERACTIVA (CD-ROM, SNAPSHOTS, SSH/SHELL, DISCOS)
+# 2. EVENTOS DE RESOLUCIÓN INTERACTIVA (CD-ROM, SNAPSHOTS, SSH, DISCOS, DRS)
 # ==============================================================================
 $BtnResolve.Add_Click({
     if (-not $Script:CurrentVIServer) { return }
@@ -886,7 +897,7 @@ $BtnResolve.Add_Click({
     $Mode = [string]$BtnResolve.Tag
     $Entries = Get-SelectedTargetEntries
 
-    if ($Mode -ne "SSH_SHELL" -and $Entries.Count -eq 0) {
+    if ($Mode -notin @("SSH_SHELL", "DRS_SITE") -and $Entries.Count -eq 0) {
         [System.Windows.Forms.MessageBox]::Show("Selecciona una o varias filas en la tabla antes de ejecutar la acción.", "Sin selección", "OK", "Information") | Out-Null
         return
     }
@@ -981,7 +992,6 @@ $BtnResolve.Add_Click({
         [System.Windows.Forms.MessageBox]::Show(($ActionLog -join "`n"), "Resultado Eliminación Snapshots", "OK", "Information") | Out-Null
         Invoke-RefreshActiveModule -ModData $Script:ActiveModuleData
     }
-
     # --- MODO C: GESTIÓN INDEPENDIENTE DE SSH Y ESXI SHELL ---
     elseif ($Mode -eq "SSH_SHELL") {
         $SelectedHostNames = @($Entries | Select-Object -ExpandProperty Name -Unique)
@@ -997,8 +1007,6 @@ $BtnResolve.Add_Click({
             } else {
                 $TargetHosts = @(Get-VMHost -Server $Script:CurrentVIServer -ErrorAction Stop | Sort-Object Name)
             }
-
-            $TargetPolicy = if ($DialogChoice.Action -eq "Start") { "on" } else { "off" }
 
             foreach ($VMHost in $TargetHosts) {
                 $HostName = $VMHost.Name
@@ -1068,8 +1076,71 @@ $BtnResolve.Add_Click({
         [System.Windows.Forms.MessageBox]::Show(($ActionLog -join "`n"), "Resultado Consolidación de Discos", "OK", "Information") | Out-Null
         Invoke-RefreshActiveModule -ModData $Script:ActiveModuleData
     }
-})
 
+    # --- MODO E: REUBICACIÓN EN STRETCHED CLUSTER (INDIVIDUAL O MASIVA) ---
+    elseif ($Mode -eq "DRS_SITE") {
+        $ActionableRows = @($Script:LastResults | Where-Object { $_.Estado -in @("CRÍTICO", "PRECAUCIÓN") -and $_.GrupoDestino -like "ESXi_*" })
+        if ($ActionableRows.Count -eq 0) {
+            [System.Windows.Forms.MessageBox]::Show("No hay VMs pendientes de reubicación o sincronización DRS.", "Cluster equilibrado", "OK", "Information") | Out-Null
+            return
+        }
+
+        $SelectedRows = @()
+        if ($Grid.SelectedRows.Count -gt 0) {
+            $SelNames = @($Entries | Select-Object -ExpandProperty Name -Unique)
+            $SelectedRows = @($ActionableRows | Where-Object { $SelNames -contains $_.VM })
+        }
+
+        $Msg = "¿Cómo deseas reubicar las VMs hacia el grupo de nodos ESXi de su Site?`n`n" +
+               "  • SÍ  = Reubicar SOLO las seleccionadas en la tabla ($($SelectedRows.Count) VM(s))`n" +
+               "  • NO  = Reubicar TODAS las VMs desubicadas ($($ActionableRows.Count) VM(s))`n" +
+               "  • CANCELAR = No realizar cambios"
+
+        $Choice = [System.Windows.Forms.MessageBox]::Show($Msg, "Reubicar VMs en Stretched Cluster", "YesNoCancel", "Question")
+        if ($Choice -eq [System.Windows.Forms.DialogResult]::Cancel) { return }
+
+        $Targets = if ($Choice -eq [System.Windows.Forms.DialogResult]::Yes) { $SelectedRows } else { $ActionableRows }
+        if ($Targets.Count -eq 0) {
+            [System.Windows.Forms.MessageBox]::Show("Selecciona al menos una fila en estado CRÍTICO o PRECAUCIÓN.", "Selección vacía", "OK", "Warning") | Out-Null
+            return
+        }
+
+        $Form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
+        $ActionLog = @()
+
+        foreach ($Item in $Targets) {
+            try {
+                $VMObj = Get-VM -Name $Item.VM -Server $Script:CurrentVIServer -ErrorAction Stop
+                $ClusterObj = $VMObj.VMHost.Parent
+                $HostGrp = Get-DrsClusterGroup -Cluster $ClusterObj -Name $Item.GrupoDestino -Server $Script:CurrentVIServer -ErrorAction Stop
+
+                $VMGrpName = $Item.GrupoDestino -replace '^ESXi_', 'GR_VM_'
+                $VMGrp = Get-DrsClusterGroup -Cluster $ClusterObj -Name $VMGrpName -Server $Script:CurrentVIServer -ErrorAction SilentlyContinue
+                if ($VMGrp -and ($VMGrp.Member.Id -notcontains $VMObj.Id)) {
+                    Set-DrsClusterGroup -DrsClusterGroup $VMGrp -VM $VMObj -Add -Confirm:$false -ErrorAction Stop | Out-Null
+                }
+
+                $CandidateHosts = @($HostGrp.Member | Where-Object { $_.ConnectionState -eq "Connected" -and -not $_.IsInMaintenanceMode } | Sort-Object MemoryUsageGB)
+                if ($CandidateHosts.Count -eq 0) { throw "No hay nodos ESXi disponibles en $($Item.GrupoDestino)." }
+
+                $BestHost = $CandidateHosts[0]
+                if ($HostGrp.Member.Id -notcontains $VMObj.VMHost.Id) {
+                    Move-VM -VM $VMObj -Destination $BestHost -Confirm:$false -ErrorAction Stop | Out-Null
+                    $ActionLog += "[OK] $($Item.VM) -> Movida a $($BestHost.Name) ($($Item.GrupoDestino)) y sincronizada en $VMGrpName."
+                } else {
+                    $ActionLog += "[OK] $($Item.VM) -> Añadida al grupo DRS $VMGrpName (ya estaba en nodo correcto)."
+                }
+            }
+            catch {
+                $ActionLog += "[ERROR] $($Item.VM) : $_"
+            }
+        }
+
+        $Form.Cursor = [System.Windows.Forms.Cursors]::Default
+        [System.Windows.Forms.MessageBox]::Show(($ActionLog -join "`n"), "Resultado Reubicación DRS", "OK", "Information") | Out-Null
+        Invoke-RefreshActiveModule -ModData $Script:ActiveModuleData
+    }
+})
 # ==============================================================================
 # 3. EVENTO DE EXPORTACIÓN A CSV
 # ==============================================================================
@@ -1125,6 +1196,7 @@ $BtnConnect.Add_Click({
             $Script:CurrentVIServer = $null
         }
 
+        Set-PowerCLIConfiguration -InvalidCertificateAction Ignore -Scope Session -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
         $Conn = Connect-VIServer -Server $TargetVC -Credential $Creds -ErrorAction Stop
         $Script:CurrentVIServer = $Conn
 
@@ -1156,6 +1228,7 @@ $BtnConnect.Add_Click({
         $Form.Cursor = [System.Windows.Forms.Cursors]::Default
     }
 })
+
 $BtnDisconnect.Add_Click({
     if ($Script:CurrentVIServer) {
         try {
@@ -1200,59 +1273,58 @@ if (Test-Path -Path $ModulesDir) {
     $BtnTopY = 8
 
     foreach ($ModFile in $ModuleFiles) {
-        try {
-            $ModObj = Import-Module $ModFile.FullName -Force -PassThru -ErrorAction Stop
-            $Meta = $null
+        $RawContent = Get-Content -Path $ModFile.FullName -Raw -ErrorAction SilentlyContinue
+        $RawTitle   = if ($RawContent -match 'Title\s*=\s*["'']([^"'']+)["'']') { $Matches[1] } else { $ModFile.BaseName }
+        $DescText   = if ($RawContent -match 'Description\s*=\s*["'']([^"'']+)["'']') { $Matches[1] } else { "" }
+        $CleanLabel = Get-CleanModuleLabel -RawTitle $RawTitle -FileBaseName $ModFile.BaseName
+        if ([string]::IsNullOrWhiteSpace($DescText)) { $DescText = "Ejecuta auditoría de $CleanLabel." }
 
-            if ($ModObj.ExportedFunctions.ContainsKey("Get-ModuleMetadata")) {
-                $Meta = & $ModObj.NewBoundScriptBlock({ Get-ModuleMetadata })
-            }
+        $ModInfo = [PSCustomObject]@{
+            ModuleName   = $ModFile.BaseName
+            ModulePath   = $ModFile.FullName
+            DisplayTitle = $CleanLabel
+            Description  = $DescText
+            ModuleObj    = $null
+        }
 
-            $RawTitle   = if ($Meta -and $Meta.Title) { [string]$Meta.Title } else { $ModFile.BaseName }
-            $CleanLabel = Get-CleanModuleLabel -RawTitle $RawTitle -FileBaseName $ModFile.BaseName
-            $DescText   = if ($Meta -and $Meta.Description) { [string]$Meta.Description } else { "Ejecuta auditoría de $CleanLabel." }
+        $BtnMod = New-Object System.Windows.Forms.Button
+        $BtnMod.Text = $CleanLabel
+        $BtnMod.Font = New-Object System.Drawing.Font("Segoe UI", 9, [System.Drawing.FontStyle]::Regular)
+        $BtnMod.ForeColor = [System.Drawing.Color]::FromArgb(33, 37, 41)
+        $BtnMod.BackColor = [System.Drawing.Color]::White
+        $BtnMod.FlatStyle = "Flat"
+        $BtnMod.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(206, 212, 218)
+        $BtnMod.FlatAppearance.BorderSize = 1
+        $BtnMod.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
+        $BtnMod.Padding = New-Object System.Windows.Forms.Padding(10, 0, 6, 0)
+        $BtnMod.Location = New-Object System.Drawing.Point(12, $BtnTopY)
+        $BtnMod.Size = New-Object System.Drawing.Size(218, 38)
+        $BtnMod.Enabled = $false
+        $BtnMod.Tag = $ModInfo
 
-            $ModInfo = [PSCustomObject]@{
-                ModuleName   = $ModFile.BaseName
-                DisplayTitle = $CleanLabel
-                Description  = $DescText
-                ModuleObj    = $ModObj
-            }
-
-            $BtnMod = New-Object System.Windows.Forms.Button
-            $BtnMod.Text = $CleanLabel
-            $BtnMod.Font = New-Object System.Drawing.Font("Segoe UI", 9, [System.Drawing.FontStyle]::Regular)
-            $BtnMod.ForeColor = [System.Drawing.Color]::FromArgb(33, 37, 41)
-            $BtnMod.BackColor = [System.Drawing.Color]::White
-            $BtnMod.FlatStyle = "Flat"
-            $BtnMod.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(206, 212, 218)
-            $BtnMod.FlatAppearance.BorderSize = 1
-            $BtnMod.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
-            $BtnMod.Padding = New-Object System.Windows.Forms.Padding(10, 0, 6, 0)
-            $BtnMod.Location = New-Object System.Drawing.Point(12, $BtnTopY)
-            $BtnMod.Size = New-Object System.Drawing.Size(218, 38)
-            $BtnMod.Enabled = $false
-            $BtnMod.Tag = $ModInfo
-
-            $BtnMod.Add_Click({
-                param($Sender, $EventArgs)
-                foreach ($C in $ModulesScrollPanel.Controls) {
-                    if ($C -is [System.Windows.Forms.Button]) {
-                        $C.BackColor = [System.Drawing.Color]::White
-                        $C.Font = New-Object System.Drawing.Font("Segoe UI", 9, [System.Drawing.FontStyle]::Regular)
-                    }
+        $BtnMod.Add_Click({
+            param($Sender, $EventArgs)
+            foreach ($C in $ModulesScrollPanel.Controls) {
+                if ($C -is [System.Windows.Forms.Button]) {
+                    $C.BackColor = [System.Drawing.Color]::White
+                    $C.Font = New-Object System.Drawing.Font("Segoe UI", 9, [System.Drawing.FontStyle]::Regular)
                 }
-                $Sender.BackColor = [System.Drawing.Color]::FromArgb(214, 234, 248)
-                $Sender.Font = New-Object System.Drawing.Font("Segoe UI", 9, [System.Drawing.FontStyle]::Bold)
-                Invoke-RefreshActiveModule -ModData $Sender.Tag
-            })
+            }
+            $Sender.BackColor = [System.Drawing.Color]::FromArgb(214, 234, 248)
+            $Sender.Font = New-Object System.Drawing.Font("Segoe UI", 9, [System.Drawing.FontStyle]::Bold)
 
-            $ModulesScrollPanel.Controls.Add($BtnMod)
-            $BtnTopY += 44
-        }
-        catch {
-            Write-Warning "No se pudo cargar el módulo $($ModFile.Name): $_"
-        }
+            $TargetMod = $Sender.Tag
+            if (-not $TargetMod.ModuleObj) {
+                $Form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
+                $LblDesc.Text = "Cargando módulo $($TargetMod.DisplayTitle)..."
+                $Form.Refresh()
+                $TargetMod.ModuleObj = Import-Module $TargetMod.ModulePath -Force -PassThru -ErrorAction Stop
+            }
+            Invoke-RefreshActiveModule -ModData $TargetMod
+        })
+
+        $ModulesScrollPanel.Controls.Add($BtnMod)
+        $BtnTopY += 44
     }
 }
 else {

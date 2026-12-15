@@ -1,4 +1,4 @@
-function Get-ModuleMetadata {
+﻿function Get-ModuleMetadata {
     return [PSCustomObject]@{
         Title       = "NTP y Servicios ESXi"
         Description = "Audita servidores NTP, desfase horario (Drift) y estado de servicios (NTPd, SSH, Shell)"

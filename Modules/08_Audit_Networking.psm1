@@ -1,4 +1,4 @@
-function Get-ModuleMetadata {
+﻿function Get-ModuleMetadata {
     return [PSCustomObject]@{
         Title       = "Redes y PortGroups"
         Description = "Audita uplinks físicos (vmnic), vSwitches, Distributed Switches y VLANs por host ESXi"

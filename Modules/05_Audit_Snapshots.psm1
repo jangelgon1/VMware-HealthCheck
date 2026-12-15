@@ -1,4 +1,4 @@
-function Get-ModuleMetadata {
+﻿function Get-ModuleMetadata {
     return [PSCustomObject]@{
         Title       = "Auditoría Snapshots"
         Description = "Lista todos los snapshots activos, su antigüedad y tamaño en disco"

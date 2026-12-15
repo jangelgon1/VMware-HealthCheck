@@ -1,4 +1,4 @@
-function Get-ModuleMetadata {
+﻿function Get-ModuleMetadata {
     return [PSCustomObject]@{
         Title       = "Resumen Inventario"
         Description = "Instantánea ejecutiva global de vCenter, Clusters, Hosts, VMs y Almacenamiento"

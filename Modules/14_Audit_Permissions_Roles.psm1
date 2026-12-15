@@ -1,4 +1,4 @@
-function Get-ModuleMetadata {
+﻿function Get-ModuleMetadata {
     return [PSCustomObject]@{
         Title       = "Roles y Permisos"
         Description = "Audita permisos asignados (Administradores), roles personalizados y sesiones activas en vCenter"

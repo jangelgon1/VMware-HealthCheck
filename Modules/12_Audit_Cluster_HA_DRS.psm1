@@ -1,4 +1,4 @@
-function Get-ModuleMetadata {
+﻿function Get-ModuleMetadata {
     return [PSCustomObject]@{
         Title       = "Clusters HA y DRS"
         Description = "Audita vSphere HA (Admission Control), DRS (automatización/umbrales) y reglas de afinidad"

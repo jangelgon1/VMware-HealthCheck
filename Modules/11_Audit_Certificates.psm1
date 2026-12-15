@@ -1,4 +1,4 @@
-function Get-ModuleMetadata {
+﻿function Get-ModuleMetadata {
     return [PSCustomObject]@{
         Title       = "Certificados SSL"
         Description = "Verifica fechas de caducidad de certificados SSL en vCenter y hosts ESXi (<30 / <60 días)"

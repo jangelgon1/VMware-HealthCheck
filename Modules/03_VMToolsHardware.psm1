@@ -1,4 +1,4 @@
-function Get-ModuleMetadata {
+﻿function Get-ModuleMetadata {
     return [PSCustomObject]@{
         Order       = 3
         ButtonText  = "3. VMware Tools y vHardware"

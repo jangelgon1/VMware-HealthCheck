@@ -1,4 +1,4 @@
-function Get-ModuleMetadata {
+﻿function Get-ModuleMetadata {
     return [PSCustomObject]@{
         Title       = "Eventos y Failovers (48h)"
         Description = "Audita eventos de error, caídas de hosts, reinicios inesperados y failovers HA en las últimas 48 horas"

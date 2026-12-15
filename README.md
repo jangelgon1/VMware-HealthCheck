@@ -1,4 +1,4 @@
-# Consola de Administración y Auditoría VMware vSphere
+# Consola de Administración y Auditoría VMware vSphere (v13)
 
 ![Version](https://img.shields.io/badge/Versi%C3%B3n-v13-1e375a?style=for-the-badge)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207+-2e86c1?style=for-the-badge&logo=powershell&logoColor=white)

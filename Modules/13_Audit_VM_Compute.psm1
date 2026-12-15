@@ -1,4 +1,4 @@
-function Get-ModuleMetadata {
+﻿function Get-ModuleMetadata {
     return [PSCustomObject]@{
         Title       = "CPU y Memoria VMs"
         Description = "Audita límites, reservas, VMs de gran tamaño (NUMA) y ratios de sobreasignación por clúster"
