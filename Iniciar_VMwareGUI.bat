@@ -1,9 +1,9 @@
 @echo off
-title Lanzador Consola VMware vSphere v13
+title Lanzador Consola VMware vSphere
 setlocal
 
 set "SCRIPT_DIR=%~dp0"
-set "PS_SCRIPT=%SCRIPT_DIR%Invoke-VMwareGUI-v13.ps1"
+set "PS_SCRIPT=%SCRIPT_DIR%Invoke-VMwareGUI.ps1"
 
 if not exist "%PS_SCRIPT%" (
     echo [ERROR] No se encuentra el archivo: "%PS_SCRIPT%"
