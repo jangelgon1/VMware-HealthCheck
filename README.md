@@ -1,12 +1,19 @@
 # Consola de Administración y Auditoría VMware vSphere (v13)
 
+![Version](https://img.shields.io/badge/Versi%C3%B3n-v13-1e375a?style=for-the-badge)
+![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207+-2e86c1?style=for-the-badge&logo=powershell&logoColor=white)
+![VMware PowerCLI](https://img.shields.io/badge/VMware-PowerCLI-27ae60?style=for-the-badge&logo=vmware&logoColor=white)
+![Platform](https://img.shields.io/badge/Plataforma-Windows%2010%2F11%20%7C%20Server-495057?style=for-the-badge&logo=windows&logoColor=white)
+![UI](https://img.shields.io/badge/Interfaz-WinForms%20GUI-d35400?style=for-the-badge)
+
 Interfaz gráfica modular desarrollada en **PowerShell (WinForms) + VMware PowerCLI** para la auditoría integral, monitorización y remediación operativa de entornos VMware vCenter y hosts ESXi.
 
 ---
 
 ## Novedades de la Versión v13
 
-* **Ocultación automática de consola:** La ventana negra de PowerShell se oculta automáticamente al arrancar la interfaz gráfica (`ShowWindow` API Win32).
+* **Lanzador silencioso incluido (`Iniciar_VMwareGUI_v13.bat`):** Desbloquea automáticamente los scripts de la carpeta y arranca la aplicación ocultando la consola de PowerShell desde el primer instante.
+* **Ocultación nativa de consola:** La ventana negra de PowerShell se oculta automáticamente al arrancar la interfaz gráfica (`ShowWindow` API Win32).
 * **Interfaz sin solapamientos:** Anclaje dinámico en la cabecera central (`$LblDesc`) para evitar que descripciones largas se superpongan sobre los botones de acción (`Desmontar / Eliminar CD`, `Eliminar Snapshots Sel.`, `Gestionar SSH / Shell`, `Consolidar Discos Sel.`).
 * **Gestión independiente de SSH y ESXi Shell:** Selector granular mediante casillas de verificación (`CheckBox`) que permite iniciar o detener de forma independiente **solo SSH (`TSM-SSH`)**, **solo ESXi Shell (`TSM`)** o **ambos a la vez**, tanto en los hosts seleccionados en la tabla como en todo el inventario de vCenter, actualizando opcionalmente su política de arranque (`on` / `off`).
 * **Auditoría multicapa en `01_HealthStatus`:** Inspección simultánea de **vCenter Server** (versión, *build*, alarmas activas rojas/amarillas y eventos de error en las últimas 24h vía API nativa `EventManager`), **Clusters** (estado general, HA y DRS) y **Hosts ESXi** (conectividad, `vpxa`, `hostd`, `ntpd` y alarmas).
@@ -22,7 +29,7 @@ Interfaz gráfica modular desarrollada en **PowerShell (WinForms) + VMware Power
 ├── Modules/                         # Módulos de auditoría cargados dinámicamente (.psm1)
 │   ├── 01_HealthStatus.psm1         # Estado de salud global (vCenter, Clusters y ESXi)
 │   ├── 02_PreUpgradeCheck.psm1      # Comprobación pre-upgrade de hosts y VMs
-│   ├── 03_VMToolsHardware.psm1      # Versiones de VMware Tools y compatibilidad Hardware VM
+│   ├── 03_VMToolsHardware.psm1      # Versiones de VMware Tools y Hardware VM
 │   ├── 04_CDROMCheck.psm1           # Auditoría de unidades CD/DVD conectadas o con ISO
 │   ├── 05_DRSSiteAudit.psm1         # Auditoría de reglas y grupos de afinidad DRS por CPD
 │   ├── 13_ESXiHardwareHealth.psm1   # Sensores físicos y hardware de servidores ESXi
@@ -30,6 +37,7 @@ Interfaz gráfica modular desarrollada en **PowerShell (WinForms) + VMware Power
 │   ├── 15_VMKernelAndFirewall.psm1  # Auditoría de servicios SSH, ESXi Shell y Firewall
 │   └── 16_DiskConsolidation.psm1    # Detección de máquinas con discos delta pendientes
 ├── Reports/                         # Carpeta de destino por defecto para exportaciones CSV
+├── Iniciar_VMwareGUI_v13.bat        # Lanzador rápido silencioso (doble clic)
 ├── Invoke-VMwareGUI-v13.ps1         # Aplicación gráfica principal
 ├── README.md                        # Documentación técnica y guía rápida
 └── Manual_Usuario_VMwareGUI_v13.pdf # Manual completo de operación y referencia
@@ -48,20 +56,11 @@ Interfaz gráfica modular desarrollada en **PowerShell (WinForms) + VMware Power
 
 ## Instalación y Puesta en Marcha
 
-1. **Desbloquear los scripts descargados** (evita advertencias de ejecución de Windows):
-   ```powershell
-   Get-ChildItem -Path "D:\SOFTWARE\APLICACIONES\VMWARE\VMware-HealthGUI" -Recurse | Unblock-File
-   ```
+1. **Colocar los archivos** en la carpeta raíz del proyecto (por ejemplo, `D:\SOFTWARE\APLICACIONES\VMWARE\VMware-HealthGUI`).
 2. **Configurar servidores habituales (Opcional):**
    Edita `Config\vcenters.txt` y añade tus servidores vCenter (uno por línea). Si el archivo no existe, la aplicación lo creará automáticamente en el primer arranque.
-3. **Ejecutar la consola gráfica:**
-   ```powershell
-   .\Invoke-VMwareGUI-v13.ps1
-   ```
-   *(Opcional) Para evitar incluso el parpadeo inicial de la consola, crea un acceso directo con:*
-   ```text
-   powershell.exe -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File "D:\SOFTWARE\APLICACIONES\VMWARE\VMware-HealthGUI\Invoke-VMwareGUI-v13.ps1"
-   ```
+3. **Arrancar con un doble clic:**
+   Ejecuta **`Iniciar_VMwareGUI_v13.bat`** (puedes crear un acceso directo en el Escritorio apuntando a este archivo `.bat`). El lanzador desbloquea los scripts automáticamente y abre la interfaz gráfica sin dejar ventanas de consola abiertas.
 
 ---
 
@@ -103,13 +102,11 @@ function Get-ModuleMetadata {
 function Invoke-ModuleAction {
     param($VIServer)
     # Lógica de auditoría sobre $VIServer
-    return @(
-        [PSCustomObject]@{
-            Estado   = "OK"
-            Elemento = "ObjetoAuditado"
-            Detalle  = "Resultado de la comprobación"
-        }
-    )
+    return @([PSCustomObject]@{
+        Estado   = "OK"
+        Elemento = "ObjetoAuditado"
+        Detalle  = "Resultado de la comprobación"
+    })
 }
 
 Export-ModuleMember -Function Get-ModuleMetadata, Invoke-ModuleAction
